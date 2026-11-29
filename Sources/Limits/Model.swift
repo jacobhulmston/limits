@@ -50,11 +50,13 @@ struct LimitWindow: Identifiable, Equatable {
         return percent / 100 > elapsed + 0.02
     }
 
-    enum PaceState: Equatable { case onPace, over, wayOver }
+    enum PaceState: Equatable { case notStarted, onPace, over, wayOver }
 
     /// How far usage has run ahead of an even spread, in percentage points. Up to 20
-    /// points over is fine; orange from just over 20, red from just over 50.
+    /// points over is fine; orange from just over 20, red from just over 50. A window
+    /// with nothing used yet (e.g. a 5h session you haven't started) is its own state.
     var paceState: PaceState {
+        if percent < 0.5 { return .notStarted }
         guard let elapsed else { return .onPace }
         let over = percent - elapsed * 100
         if over > Self.wayOverPace { return .wayOver }

@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Rendered to an image (MenuBarExtra labels can't host custom drawing) and kept to a
 /// single ink colour so it reads like every other menu bar item, except a bar turns
-/// orange when you're running ahead of pace and red when well ahead (over 20 / 50 points). Ink and
+/// white until a window is started, green while it's on pace, orange when you're running ahead of pace and red when well ahead (over 20 / 50 points). Ink and
 /// warning colours follow the menu bar's light/dark appearance.
 struct MenuBarLabel: View {
     let store: UsageStore
@@ -33,16 +33,19 @@ struct MenuBarLabel: View {
 /// menu bar, so pick the light or dark variant of Apple's orange and red by hand.
 private struct Palette {
     let ink: Color
+    let onPace: Color
     let over: Color
     let wayOver: Color
 
     init(_ scheme: ColorScheme) {
         if scheme == .dark {
             ink = .white
+            onPace = Color(red: 0.19, green: 0.82, blue: 0.35)  // systemGreen, dark
             over = Color(red: 1, green: 0.62, blue: 0.04)      // systemOrange, dark
             wayOver = Color(red: 1, green: 0.27, blue: 0.23)   // systemRed, dark
         } else {
             ink = .black
+            onPace = Color(red: 0.14, green: 0.66, blue: 0.27)
             over = Color(red: 0.96, green: 0.52, blue: 0)
             wayOver = Color(red: 0.9, green: 0.16, blue: 0.13)
         }
@@ -50,7 +53,8 @@ private struct Palette {
 
     func fill(_ state: LimitWindow.PaceState) -> Color {
         switch state {
-        case .onPace: ink
+        case .notStarted: ink
+        case .onPace: onPace
         case .over: over
         case .wayOver: wayOver
         }
@@ -113,7 +117,7 @@ private struct Segment: View {
 
     private func bar(_ window: LimitWindow?) -> some View {
         let p = min(1, (window?.remaining ?? 0) / 100)
-        let fill = palette.fill(window?.paceState ?? .onPace)
+        let fill = window.map { palette.fill($0.paceState) } ?? ink
         return ZStack(alignment: .leading) {
             Capsule().fill(fill.opacity(0.25))
             Capsule().fill(fill)

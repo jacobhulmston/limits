@@ -25,6 +25,13 @@ final class PaceTests: XCTestCase {
         XCTAssertEqual(window(used: 100, elapsed: 0.1).paceState, .wayOver)
     }
 
+    func testNothingUsedIsNotStarted() {
+        // Claude: an unstarted session has no reset time. Codex: a reset 5h out.
+        XCTAssertEqual(LimitWindow(title: "Session", percent: 0, resetsAt: nil, duration: 5 * 3600).paceState, .notStarted)
+        XCTAssertEqual(window(used: 0, elapsed: 0).paceState, .notStarted)
+        XCTAssertEqual(window(used: 1, elapsed: 0).paceState, .onPace)
+    }
+
     func testUnknownPaceStaysNeutral() {
         let noReset = LimitWindow(title: "Session", percent: 90, resetsAt: nil, duration: 5 * 3600)
         XCTAssertEqual(noReset.paceState, .onPace)
