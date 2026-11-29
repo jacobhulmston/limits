@@ -72,6 +72,19 @@ struct ProviderUsage: Equatable {
     var resetsAvailable: Int? = nil
     /// The individual credits, soonest-expiring first, when the provider lists them.
     var resetCredits: [ResetCredit] = []
+    /// Learned: % of the weekly limit one full 5-hour session uses. Nil while learning.
+    var sessionCost: Double? = nil
+    /// True for accounts with a session + weekly pair (so "learning…" makes sense).
+    var tracksSessionCost = false
+
+    var sessionWindow: LimitWindow? { windows.first { $0.title == "Session" } }
+    var weeklyWindow: LimitWindow? { windows.first { $0.title == "Weekly" } }
+
+    /// Full sessions left before the weekly limit runs out, once the cost is known.
+    var sessionsLeft: Double? {
+        guard let sessionCost, let weekly = weeklyWindow else { return nil }
+        return ResetPlanner.sessionsLeft(weeklyRemaining: weekly.remaining, sessionCost: sessionCost)
+    }
 
     /// The window you'll hit first: what the menu bar shows.
     var tightest: Double { windows.map(\.percent).max() ?? 0 }

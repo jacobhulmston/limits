@@ -15,6 +15,7 @@ final class UsageStore {
     private(set) var lastRefresh: Date?
 
     private let providers: [any UsageProvider] = [ClaudeProvider(), CodexProvider(), CursorProvider()]
+    private let sessionCosts = SessionCostTracker()
     private let interval: TimeInterval = 5 * 60
     private var timer: Timer?
     private let demo: Bool
@@ -64,7 +65,9 @@ final class UsageStore {
             for await (id, result) in group {
                 var status = statuses[id] ?? Status()
                 switch result {
-                case .success(let usage):
+                case .success(var usage):
+                    usage.tracksSessionCost = SessionCostTracker.sample(from: usage, at: Date()) != nil
+                    usage.sessionCost = sessionCosts.record(id, usage: usage)
                     status = Status(usage: usage, error: nil, configured: true)
                 case .failure(let error as ProviderError) where error.notConfigured:
                     status = Status(usage: nil, error: error.message, configured: false)
@@ -91,7 +94,7 @@ final class UsageStore {
                 LimitWindow(title: "Session", percent: 48, resetsAt: now.addingTimeInterval(2 * 3600 + 14 * 60), duration: 5 * 3600),
                 LimitWindow(title: "Weekly", percent: 91, resetsAt: now.addingTimeInterval(4 * 86_400), duration: 7 * 86_400),
                 LimitWindow(title: "Weekly · Sonnet", percent: 12, resetsAt: now.addingTimeInterval(4 * 86_400), duration: 7 * 86_400),
-            ], spend: Spend(used: 0, limit: 50, currency: "GBP"))),
+            ], spend: Spend(used: 0, limit: 50, currency: "GBP"), sessionCost: 12, tracksSessionCost: true)),
             .codex: Status(usage: ProviderUsage(plan: "Pro", windows: [
                 LimitWindow(title: "Session", percent: 0, resetsAt: now.addingTimeInterval(4 * 3600), duration: 5 * 3600),
                 LimitWindow(title: "Weekly", percent: 45, resetsAt: now.addingTimeInterval(2 * 86_400 + 3600), duration: 7 * 86_400),
@@ -99,7 +102,7 @@ final class UsageStore {
                 ResetCredit(id: "a", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(20 * 3600)),
                 ResetCredit(id: "b", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(2 * 86_400 + 3600)),
                 ResetCredit(id: "c", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(13 * 86_400)),
-            ])),
+            ], sessionCost: 15, tracksSessionCost: true)),
             .cursor: Status(usage: ProviderUsage(plan: "Pro", windows: [
                 LimitWindow(title: "Auto", percent: 73, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),
                 LimitWindow(title: "API models", percent: 6, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),

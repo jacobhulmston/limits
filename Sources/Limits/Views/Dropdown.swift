@@ -109,8 +109,9 @@ private struct ProviderSection: View {
 
             if let usage = status?.usage {
                 ForEach(usage.windows) { WindowRow(window: $0) }
+                if usage.tracksSessionCost { SessionsLeftRow(usage: usage) }
                 if let spend = usage.spend { SpendRow(spend: spend) }
-                if let resets = usage.resetsAvailable { ResetsRow(count: resets, credits: usage.resetCredits) }
+                if let resets = usage.resetsAvailable { ResetsRow(count: resets, usage: usage) }
             } else if status?.error == nil {
                 // First load: hold the space of two rows so the panel doesn't jump.
                 ForEach(0..<2, id: \.self) { _ in WindowRow.placeholder }
@@ -181,7 +182,8 @@ private struct WindowRow: View {
 /// Each expires about 30 days after it's granted, so list them soonest first.
 private struct ResetsRow: View {
     let count: Int
-    let credits: [ResetCredit]
+    let usage: ProviderUsage
+    private var credits: [ResetCredit] { usage.resetCredits }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -192,6 +194,10 @@ private struct ResetsRow: View {
             }
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 VStack(alignment: .leading, spacing: 3) {
+                    if let advice {
+                        AdviceText(advice: advice)
+                            .padding(.bottom, 3)
+                    }
                     ForEach(credits) { credit in
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.counterclockwise")
@@ -215,6 +221,13 @@ private struct ResetsRow: View {
         .help("One-off resets you can use in Codex when you run out of messages")
     }
 
+    /// Should the soonest-expiring reset be saved, or spent before it lapses?
+    private var advice: ResetPlanner.Advice? {
+        guard let sessionsLeft = usage.sessionsLeft, let next = credits.first else { return nil }
+        return ResetPlanner.advice(sessionsLeft: sessionsLeft, expiresAt: next.expiresAt,
+                                   sessionResetsAt: usage.sessionWindow?.resetsAt)
+    }
+
     static func isSoon(_ date: Date?) -> Bool {
         guard let date else { return false }
         return date.timeIntervalSinceNow < 48 * 3600
@@ -230,6 +243,73 @@ private struct ResetsRow: View {
             return "expires " + date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
         }
         return "expires " + date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// How many maxed-out 5-hour sessions the rest of the week is worth, learned from usage.
+private struct SessionsLeftRow: View {
+    let usage: ProviderUsage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Week lasts").font(.system(size: 12))
+                Spacer(minLength: 8)
+                if let left = usage.sessionsLeft {
+                    LeftText(value: (left < 1 ? "" : "~") + ResetPlanner.format(left), color: .primary,
+                             suffix: left >= 0.5 && left < 1.5 ? "full session" : "full sessions")
+                } else {
+                    Text("learning…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(caption)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .help("Learned from how your weekly usage rises as your 5-hour session fills up")
+    }
+
+    private var caption: String {
+        if let cost = usage.sessionCost {
+            return "One full 5h session ≈ \(Int(cost.rounded()))% of your week"
+        }
+        return "Learns from your usage as your session fills up"
+    }
+}
+
+/// The verdict on the next reset, phrased as what to do.
+private struct AdviceText: View {
+    let advice: ResetPlanner.Advice
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var icon: String {
+        switch advice {
+        case .save: "hand.raised"
+        case .useBeforeExpiry: "clock.badge.exclamationmark"
+        }
+    }
+
+    private var text: String {
+        switch advice {
+        case .save(let left):
+            "Save the next reset: your week runs out after ~\(ResetPlanner.format(left)) full sessions, before it expires."
+        case .useBeforeExpiry:
+            "Next reset expires before your week would run out. Use it the next time your 5h limit stops you."
+        }
     }
 }
 
