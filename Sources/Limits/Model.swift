@@ -52,20 +52,18 @@ struct LimitWindow: Identifiable, Equatable {
 
     enum PaceState: Equatable { case onPace, over, wayOver }
 
-    /// How far usage has run ahead of an even spread, in points. A couple of points
-    /// either way is rounding noise (the APIs report whole percentages), so orange
-    /// starts at 5 points over and red at 15: about 45 minutes early on a 5h session,
-    /// or a day early on a week.
+    /// How far usage has run ahead of an even spread, in percentage points. Up to 20
+    /// points over is fine; orange from just over 20, red from just over 50.
     var paceState: PaceState {
         guard let elapsed else { return .onPace }
         let over = percent - elapsed * 100
-        if over >= Self.wayOverPace { return .wayOver }
-        if over >= Self.overPace { return .over }
+        if over > Self.wayOverPace { return .wayOver }
+        if over > Self.overPace { return .over }
         return .onPace
     }
 
-    static let overPace: Double = 5
-    static let wayOverPace: Double = 15
+    static let overPace: Double = 20
+    static let wayOverPace: Double = 50
 
     /// What's left, 0–100. The UI shows this rather than what's been used.
     var remaining: Double { max(0, min(100, 100 - percent)) }

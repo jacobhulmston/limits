@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Rendered to an image (MenuBarExtra labels can't host custom drawing) and kept to a
 /// single ink colour so it reads like every other menu bar item, except a bar turns
-/// orange when you're running ahead of pace and red when you're well ahead. Ink and
+/// orange when you're running ahead of pace and red when well ahead (over 20 / 50 points). Ink and
 /// warning colours follow the menu bar's light/dark appearance.
 struct MenuBarLabel: View {
     let store: UsageStore

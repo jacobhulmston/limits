@@ -9,20 +9,20 @@ final class PaceTests: XCTestCase {
                            resetsAt: Date().addingTimeInterval(duration * (1 - elapsed)), duration: duration)
     }
 
-    func testOnPaceWhenWithinRoundingOfAnEvenSpread() {
-        XCTAssertEqual(window(used: 50, elapsed: 0.5).paceState, .onPace)
-        XCTAssertEqual(window(used: 54, elapsed: 0.5).paceState, .onPace)
+    func testUpToTwentyPointsOverStaysNeutral() {
         XCTAssertEqual(window(used: 20, elapsed: 0.5).paceState, .onPace)
+        XCTAssertEqual(window(used: 50, elapsed: 0.5).paceState, .onPace)
+        XCTAssertEqual(window(used: 69.5, elapsed: 0.5).paceState, .onPace)
     }
 
-    func testOrangeOnceFivePointsAhead() {
-        XCTAssertEqual(window(used: 56, elapsed: 0.5).paceState, .over)
-        XCTAssertEqual(window(used: 64, elapsed: 0.5).paceState, .over)
+    func testOrangeFromTwentyOneToFiftyOver() {
+        XCTAssertEqual(window(used: 71, elapsed: 0.5).paceState, .over)
+        XCTAssertEqual(window(used: 70, elapsed: 0.2).paceState, .over)
     }
 
-    func testRedOnceFifteenPointsAhead() {
-        XCTAssertEqual(window(used: 66, elapsed: 0.5).paceState, .wayOver)
-        XCTAssertEqual(window(used: 100, elapsed: 0.2).paceState, .wayOver)
+    func testRedPastFiftyOver() {
+        XCTAssertEqual(window(used: 71, elapsed: 0.2).paceState, .wayOver)
+        XCTAssertEqual(window(used: 100, elapsed: 0.1).paceState, .wayOver)
     }
 
     func testUnknownPaceStaysNeutral() {
