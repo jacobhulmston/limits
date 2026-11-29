@@ -110,7 +110,7 @@ private struct ProviderSection: View {
             if let usage = status?.usage {
                 ForEach(usage.windows) { WindowRow(window: $0) }
                 if let spend = usage.spend { SpendRow(spend: spend) }
-                if let resets = usage.resetsAvailable { ResetsRow(count: resets) }
+                if let resets = usage.resetsAvailable { ResetsRow(count: resets, credits: usage.resetCredits) }
             } else if status?.error == nil {
                 // First load: hold the space of two rows so the panel doesn't jump.
                 ForEach(0..<2, id: \.self) { _ in WindowRow.placeholder }
@@ -178,16 +178,58 @@ private struct WindowRow: View {
 }
 
 /// Codex grants a few one-off limit resets ("Reset usage" in Codex when you run out).
+/// Each expires about 30 days after it's granted, so list them soonest first.
 private struct ResetsRow: View {
     let count: Int
+    let credits: [ResetCredit]
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Limit resets").font(.system(size: 12))
-            Spacer(minLength: 8)
-            LeftText(value: "\(count)", color: count > 0 ? .primary : .secondary, suffix: "available")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Limit resets").font(.system(size: 12))
+                Spacer(minLength: 8)
+                LeftText(value: "\(count)", color: count > 0 ? .primary : .secondary, suffix: "available")
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(credits) { credit in
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                            Text(credit.title)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text(Self.expiryText(credit.expiresAt))
+                                .foregroundStyle(Self.isSoon(credit.expiresAt) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        .font(.system(size: 11))
+                    }
+                }
+            }
         }
         .help("One-off resets you can use in Codex when you run out of messages")
+    }
+
+    static func isSoon(_ date: Date?) -> Bool {
+        guard let date else { return false }
+        return date.timeIntervalSinceNow < 48 * 3600
+    }
+
+    static func expiryText(_ date: Date?) -> String {
+        guard let date else { return "no expiry" }
+        let seconds = date.timeIntervalSinceNow
+        if seconds <= 0 { return "expired" }
+        if seconds < 3600 { return "expires in \(max(1, Int(seconds / 60)))m" }
+        if seconds < 86_400 { return "expires in \(Int(seconds / 3600))h" }
+        if seconds < 6 * 86_400 {
+            return "expires " + date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        }
+        return "expires " + date.formatted(.dateTime.day().month(.abbreviated))
     }
 }
 

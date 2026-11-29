@@ -95,7 +95,11 @@ final class UsageStore {
             .codex: Status(usage: ProviderUsage(plan: "Pro", windows: [
                 LimitWindow(title: "Session", percent: 0, resetsAt: now.addingTimeInterval(4 * 3600), duration: 5 * 3600),
                 LimitWindow(title: "Weekly", percent: 45, resetsAt: now.addingTimeInterval(2 * 86_400 + 3600), duration: 7 * 86_400),
-            ], resetsAvailable: 4)),
+            ], resetsAvailable: 3, resetCredits: [
+                ResetCredit(id: "a", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(20 * 3600)),
+                ResetCredit(id: "b", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(2 * 86_400 + 3600)),
+                ResetCredit(id: "c", title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(13 * 86_400)),
+            ])),
             .cursor: Status(usage: ProviderUsage(plan: "Pro", windows: [
                 LimitWindow(title: "Auto", percent: 73, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),
                 LimitWindow(title: "API models", percent: 6, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),

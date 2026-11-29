@@ -100,7 +100,7 @@ struct ClaudeProvider: UsageProvider {
 
     private func loadCredentials() throws -> Credentials {
         let fileURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/.credentials.json")
-        let keychain = Shell.run("/usr/bin/security", ["find-generic-password", "-s", service, "-a", NSUserName(), "-w"])
+        let keychain = Shell.run("/usr/bin/security", ["find-generic-password", "-s", service, "-a", NSUserName(), "-w"], timeout: 60)
         let raw: String
         if let keychain, keychain.status == 0, !keychain.out.isEmpty {
             raw = keychain.out

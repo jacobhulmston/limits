@@ -1,5 +1,6 @@
 import CommonCrypto
 import Foundation
+import Security
 
 /// Cursor plan usage via the same internal endpoint Cursor's dashboard uses.
 /// Credentials come from the signed-in Cursor app's local state database.
@@ -111,11 +112,29 @@ private enum SafeStorage {
         return token.isEmpty ? nil : token
     }
 
+    /// Reads Cursor's safeStorage password in-process, so macOS shows its own
+    /// "Limits wants to use…" prompt (choose Always Allow) instead of silently refusing
+    /// the `security` CLI. Falls back to the CLI if the native read fails.
+    private static func keychainPassword() -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Cursor Safe Storage",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data, !data.isEmpty {
+            return data
+        }
+        guard let result = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Cursor Safe Storage", "-w"], timeout: 60),
+              result.status == 0 else { return nil }
+        let text = result.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : Data(text.utf8)
+    }
+
     private static func key() -> Data? {
         if let cachedKey { return cachedKey }
-        guard let result = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Cursor Safe Storage", "-w"]),
-              result.status == 0 else { return nil }
-        let password = Data(result.out.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        guard let password = keychainPassword() else { return nil }
         let salt = Data("saltysalt".utf8)
         var key = Data(count: kCCKeySizeAES128)
         let status = key.withUnsafeMutableBytes { keyPtr in

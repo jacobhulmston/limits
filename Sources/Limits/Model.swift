@@ -70,10 +70,19 @@ struct ProviderUsage: Equatable {
     var spend: Spend?
     /// One-off "reset my limit" credits the provider grants (Codex). Nil when not offered.
     var resetsAvailable: Int? = nil
+    /// The individual credits, soonest-expiring first, when the provider lists them.
+    var resetCredits: [ResetCredit] = []
 
     /// The window you'll hit first: what the menu bar shows.
     var tightest: Double { windows.map(\.percent).max() ?? 0 }
     var lowestRemaining: Double { windows.map(\.remaining).min() ?? 100 }
+}
+
+/// One unused limit reset (Codex grants these; each expires ~30 days after it's granted).
+struct ResetCredit: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let expiresAt: Date?
 }
 
 /// Errors a provider surfaces to the UI, already phrased for people.

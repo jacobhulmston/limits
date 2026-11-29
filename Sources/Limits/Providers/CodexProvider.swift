@@ -29,7 +29,8 @@ struct CodexProvider: UsageProvider {
     }
 
     private func fetchUsage(_ creds: Credentials) async throws -> ProviderUsage {
-        var request = URLRequest(url: usageURL(), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        async let credits = fetchResetCredits(creds)
+        var request = URLRequest(url: endpoint("/wham/usage", "/api/codex/usage"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let account = creds.accountID { request.setValue(account, forHTTPHeaderField: "ChatGPT-Account-Id") }
@@ -42,7 +43,10 @@ struct CodexProvider: UsageProvider {
         default: throw ProviderError(message: "Codex returned \(http.statusCode)")
         }
         guard let json = JSON.object(data) else { throw ProviderError(message: "Couldn't read Codex's response") }
-        return Self.parse(json)
+        var usage = Self.parse(json)
+        usage.resetCredits = await credits
+        if !usage.resetCredits.isEmpty { usage.resetsAvailable = usage.resetCredits.count }
+        return usage
     }
 
     // MARK: Parsing
@@ -79,15 +83,43 @@ struct CodexProvider: UsageProvider {
         let plan = (json["plan_type"] as? String).map { $0.replacingOccurrences(of: "_", with: " ").capitalized }
         // Codex's "Reset usage" credits: prefer the count that applies to this plan.
         let resets = json["rate_limit_reset_credits"] as? [String: Any]
-        let available = JSON.double(resets?["applicable_available_count"] ?? resets?["available_count"]).map { Int($0) }
+        // `available_count` is what you own; `applicable_…` drops to 0 whenever a reset
+        // wouldn't do anything right now (e.g. you still have headroom), so don't use it.
+        let available = JSON.double(resets?["available_count"]).map { Int($0) }
 
         return ProviderUsage(plan: plan, windows: out, spend: nil, resetsAvailable: available)
     }
 
     // MARK: Endpoint
 
-    /// Honours `chatgpt_base_url` in ~/.codex/config.toml (enterprise proxies).
-    private func usageURL() -> URL {
+    /// Lists unused limit resets with their expiry dates. Read-only GET: never call the
+    /// sibling `/consume` endpoint, which spends a reset. Optional extra, so failures are quiet.
+    private func fetchResetCredits(_ creds: Credentials) async -> [ResetCredit] {
+        var request = URLRequest(url: endpoint("/wham/rate-limit-reset-credits", "/api/codex/rate-limit-reset-credits"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let account = creds.accountID { request.setValue(account, forHTTPHeaderField: "ChatGPT-Account-Id") }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.isOK == true,
+              let json = JSON.object(data) else { return [] }
+        return Self.parseResetCredits(json)
+    }
+
+    static func parseResetCredits(_ json: [String: Any]) -> [ResetCredit] {
+        let list = json["credits"] as? [[String: Any]] ?? []
+        return list
+            .filter { ($0["status"] as? String ?? "available") == "available" && ($0["is_supported_by_plan"] as? Bool ?? true) }
+            .map { ResetCredit(id: $0["id"] as? String ?? UUID().uuidString,
+                               title: ($0["title"] as? String) ?? "Limit reset",
+                               expiresAt: ISODate.parse($0["expires_at"])) }
+            .sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
+    }
+
+    /// Honours `chatgpt_base_url` in ~/.codex/config.toml (enterprise proxies), which use
+    /// `/api/codex/…` paths instead of the ChatGPT backend's `/wham/…`.
+    private func endpoint(_ backendPath: String, _ apiPath: String) -> URL {
         var base = "https://chatgpt.com/backend-api"
         if let toml = try? String(contentsOf: home.appendingPathComponent("config.toml"), encoding: .utf8) {
             for line in toml.split(whereSeparator: \.isNewline) {
@@ -101,7 +133,7 @@ struct CodexProvider: UsageProvider {
         if (base.hasPrefix("https://chatgpt.com") || base.hasPrefix("https://chat.openai.com")), !base.contains("/backend-api") {
             base += "/backend-api"
         }
-        let path = base.contains("/backend-api") ? "/wham/usage" : "/api/codex/usage"
+        let path = base.contains("/backend-api") ? backendPath : apiPath
         return URL(string: base + path)!
     }
 
