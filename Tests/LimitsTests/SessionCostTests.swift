@@ -35,14 +35,39 @@ final class SessionCostTests: XCTestCase {
         XCTAssertNil(tracker.record(.codex, usage: usage(session: 20, weekly: 51), now: t0.addingTimeInterval(300)))
     }
 
-    func testIgnoresChangesAcrossAWindowReset() {
+    func testNewSessionCountsFromZeroWhenOldOneWasMaxedOut() {
+        // This morning's Codex: locked at 100% session / 55% weekly, then a new session
+        // reaches 23% while weekly reaches 59%. One full session ≈ 4/23 of the week.
         let tracker = freshTracker()
-        tracker.record(.codex, usage: usage(session: 0, weekly: 40), now: t0)
-        tracker.record(.codex, usage: usage(session: 30, weekly: 44), now: t0.addingTimeInterval(600))
-        // New session window: session drops to 5, weekly carries on. Must not count.
+        tracker.record(.codex, usage: usage(session: 100, weekly: 55), now: t0)
         let next = sessionReset.addingTimeInterval(5 * 3600)
-        let e = tracker.record(.codex, usage: usage(session: 5, weekly: 45, sessionReset: next), now: t0.addingTimeInterval(1200))
-        XCTAssertEqual(e!, 4.0 / 30.0 * 100, accuracy: 0.001)
+        let e = tracker.record(.codex, usage: usage(session: 23, weekly: 59, sessionReset: next), now: t0.addingTimeInterval(3 * 3600))
+        XCTAssertEqual(e!, 4.0 / 23.0 * 100, accuracy: 0.001)
+    }
+
+    func testNewSessionCountsWhenOldOneHadAlreadyEnded() {
+        let tracker = freshTracker()
+        // Last reading taken after the old session's reset time: nothing more could be used in it.
+        tracker.record(.codex, usage: usage(session: 40, weekly: 30), now: sessionReset.addingTimeInterval(60))
+        let next = sessionReset.addingTimeInterval(6 * 3600)
+        let e = tracker.record(.codex, usage: usage(session: 25, weekly: 34, sessionReset: next), now: sessionReset.addingTimeInterval(2 * 3600))
+        XCTAssertEqual(e!, 4.0 / 25.0 * 100, accuracy: 0.001)
+    }
+
+    func testNewSessionIgnoredWhenUsageMayHaveGoneUnseen() {
+        let tracker = freshTracker()
+        // Old session half-used, then a long gap: some weekly rise may belong to the old session.
+        tracker.record(.codex, usage: usage(session: 50, weekly: 30), now: t0)
+        let next = sessionReset.addingTimeInterval(5 * 3600)
+        XCTAssertNil(tracker.record(.codex, usage: usage(session: 25, weekly: 36, sessionReset: next), now: t0.addingTimeInterval(3 * 3600)))
+    }
+
+    func testNewWeekIsNeverCounted() {
+        let tracker = freshTracker()
+        tracker.record(.codex, usage: usage(session: 100, weekly: 90), now: t0)
+        let next = sessionReset.addingTimeInterval(5 * 3600)
+        let nextWeek = weeklyReset.addingTimeInterval(7 * 86_400)
+        XCTAssertNil(tracker.record(.codex, usage: usage(session: 30, weekly: 4, sessionReset: next, weeklyReset: nextWeek), now: t0.addingTimeInterval(3600)))
     }
 
     func testPersistsBetweenLaunches() {

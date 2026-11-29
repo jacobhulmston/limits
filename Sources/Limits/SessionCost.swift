@@ -48,9 +48,7 @@ final class SessionCostTracker {
     func record(_ id: ProviderID, usage: ProviderUsage, now: Date = Date()) -> Double? {
         guard let sample = Self.sample(from: usage, at: now) else { return nil }
         var record = records[id.rawValue] ?? Record()
-        if let last = record.last, Self.sameWindows(last, sample) {
-            let ds = sample.session - last.session
-            let dw = sample.weekly - last.weekly
+        if let last = record.last, let (ds, dw) = Self.delta(from: last, to: sample) {
             if ds >= 0, dw >= 0 {
                 record.sessionPoints += ds
                 record.weeklyPoints += dw
@@ -83,15 +81,32 @@ final class SessionCostTracker {
                       sessionReset: session.resetsAt, weeklyReset: weekly.resetsAt, at: now)
     }
 
-    /// Same session and same week, and not so far apart that we missed a reset in between.
-    static func sameWindows(_ a: Sample, _ b: Sample) -> Bool {
-        func close(_ x: Date?, _ y: Date?) -> Bool {
-            guard let x, let y else { return false }
-            return abs(x.timeIntervalSince(y)) < 600
+    /// How much session and weekly usage happened between two readings, when that can be
+    /// known cleanly. Nil when it can't (a new week, or a gap where usage went unseen).
+    ///
+    /// - Same session: the plain difference.
+    /// - New session, same week: the new session started from 0%, so all of its usage
+    ///   counts, against the weekly rise since the last reading. That's only clean if no
+    ///   usage could have slipped into the end of the old session unseen: the old session
+    ///   was maxed out (locked), had already ended when we last looked, or we looked
+    ///   moments before it ended.
+    static func delta(from last: Sample, to sample: Sample) -> (session: Double, weekly: Double)? {
+        guard close(last.weeklyReset, sample.weeklyReset) else { return nil }
+        let gap = sample.at.timeIntervalSince(last.at)
+        if close(last.sessionReset, sample.sessionReset) {
+            guard gap < 6 * 3600 else { return nil }
+            return (sample.session - last.session, sample.weekly - last.weekly)
         }
-        return close(a.sessionReset, b.sessionReset)
-            && close(a.weeklyReset, b.weeklyReset)
-            && b.at.timeIntervalSince(a.at) < 6 * 3600
+        let oldSessionDone = last.session >= 99
+            || (last.sessionReset.map { last.at >= $0 } ?? false)
+            || gap <= 15 * 60
+        guard oldSessionDone else { return nil }
+        return (sample.session, sample.weekly - last.weekly)
+    }
+
+    private static func close(_ x: Date?, _ y: Date?) -> Bool {
+        guard let x, let y else { return false }
+        return abs(x.timeIntervalSince(y)) < 600
     }
 
     private func save() {
