@@ -4,8 +4,9 @@ import SwiftUI
 /// second, e.g. session over weekly) each showing what's left with a pace tick, and the lowest remaining percentage.
 ///
 /// Rendered to an image (MenuBarExtra labels can't host custom drawing) and kept to a
-/// single ink colour so it reads like every other menu bar item. Ink follows the menu
-/// bar's light/dark appearance.
+/// single ink colour so it reads like every other menu bar item, except a bar turns
+/// orange when you're running ahead of pace and red when you're well ahead. Ink and
+/// warning colours follow the menu bar's light/dark appearance.
 struct MenuBarLabel: View {
     let store: UsageStore
     @Environment(\.colorScheme) private var scheme
@@ -22,10 +23,37 @@ struct MenuBarLabel: View {
 
     @MainActor
     private func render(items: [Strip.Item]) -> NSImage {
-        let ink: Color = scheme == .dark ? .white : .black
-        let renderer = ImageRenderer(content: Strip(items: items, ink: ink))
+        let renderer = ImageRenderer(content: Strip(items: items, palette: .init(scheme)))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         return renderer.nsImage ?? NSImage()
+    }
+}
+
+/// Fixed colours: ImageRenderer doesn't resolve dynamic system colours against the
+/// menu bar, so pick the light or dark variant of Apple's orange and red by hand.
+private struct Palette {
+    let ink: Color
+    let over: Color
+    let wayOver: Color
+
+    init(_ scheme: ColorScheme) {
+        if scheme == .dark {
+            ink = .white
+            over = Color(red: 1, green: 0.62, blue: 0.04)      // systemOrange, dark
+            wayOver = Color(red: 1, green: 0.27, blue: 0.23)   // systemRed, dark
+        } else {
+            ink = .black
+            over = Color(red: 0.96, green: 0.52, blue: 0)
+            wayOver = Color(red: 0.9, green: 0.16, blue: 0.13)
+        }
+    }
+
+    func fill(_ state: LimitWindow.PaceState) -> Color {
+        switch state {
+        case .onPace: ink
+        case .over: over
+        case .wayOver: wayOver
+        }
     }
 }
 
@@ -37,7 +65,7 @@ private struct Strip: View {
     }
 
     let items: [Item]
-    let ink: Color
+    let palette: Palette
 
     var body: some View {
         HStack(spacing: 7) {
@@ -47,11 +75,11 @@ private struct Strip: View {
                     .font(.system(size: 13, weight: .medium))
             } else {
                 ForEach(items) { item in
-                    Segment(id: item.id, usage: item.usage, failed: item.failed, ink: ink)
+                    Segment(id: item.id, usage: item.usage, failed: item.failed, palette: palette)
                 }
             }
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(palette.ink)
         .frame(height: 22)
         .padding(.horizontal, 1)
     }
@@ -61,7 +89,8 @@ private struct Segment: View {
     let id: ProviderID
     let usage: ProviderUsage?
     let failed: Bool
-    let ink: Color
+    let palette: Palette
+    private var ink: Color { palette.ink }
 
     private let barWidth: CGFloat = 32
     private let barHeight: CGFloat = 5
@@ -84,9 +113,10 @@ private struct Segment: View {
 
     private func bar(_ window: LimitWindow?) -> some View {
         let p = min(1, (window?.remaining ?? 0) / 100)
+        let fill = palette.fill(window?.paceState ?? .onPace)
         return ZStack(alignment: .leading) {
-            Capsule().fill(ink.opacity(0.25))
-            Capsule().fill(ink)
+            Capsule().fill(fill.opacity(0.25))
+            Capsule().fill(fill)
                 .frame(width: p > 0 ? max(barHeight, barWidth * p) : 0)
             if let pace = window?.paceRemaining {
                 // Pace tick: a full-height line with a clear gap either side, so it
