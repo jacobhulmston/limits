@@ -75,8 +75,13 @@ struct Dropdown: View {
     }
 
     private var footer: some View {
-        HStack {
-            LaunchAtLoginToggle()
+        HStack(alignment: .bottom) {
+            // A grid so both switches line up, whatever their labels' widths.
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                GridRow { LaunchAtLoginToggle.label; LaunchAtLoginToggle() }
+                GridRow { ShowPercentToggle.label; ShowPercentToggle() }
+            }
+            .padding(.leading, 6)
             Spacer()
             TextButton(title: "Quit", shortcut: "q") { NSApp.terminate(nil) }
         }
@@ -480,16 +485,30 @@ private struct OptionalShortcut: ViewModifier {
     }
 }
 
+/// Hides the % after each account's bars, for a narrower menu bar item.
+private struct ShowPercentToggle: View {
+    @AppStorage(MenuBarLabel.showPercentKey) private var showPercent = true
+
+    var body: some View {
+        Toggle("Show % in menu bar", isOn: $showPercent)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+    }
+
+    static var label: some View { Text("Show % in menu bar").font(.system(size: 12)) }
+}
+
 private struct LaunchAtLoginToggle: View {
     @State private var enabled = SMAppService.mainApp.status == .enabled
 
+    static var label: some View { Text("Open at login").font(.system(size: 12)) }
+
     var body: some View {
-        Toggle(isOn: $enabled) {
-            Text("Open at login").font(.system(size: 12))
-        }
+        Toggle("Open at login", isOn: $enabled)
+        .labelsHidden()
         .toggleStyle(.switch)
         .controlSize(.mini)
-        .padding(.leading, 6)
         .onChange(of: enabled) { _, on in
             do {
                 if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }

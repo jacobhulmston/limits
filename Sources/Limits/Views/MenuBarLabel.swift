@@ -10,6 +10,8 @@ import SwiftUI
 struct MenuBarLabel: View {
     let store: UsageStore
     @Environment(\.colorScheme) private var scheme
+    static let showPercentKey = "showPercentInMenuBar"
+    @AppStorage(showPercentKey) private var showPercent = true
 
     var body: some View {
         // Read the store HERE, not inside the renderer: Observation only tracks reads
@@ -18,12 +20,12 @@ struct MenuBarLabel: View {
             Strip.Item(id: id, usage: store.statuses[id]?.usage, failed: store.statuses[id]?.error != nil)
         }
         let loaded = !store.statuses.isEmpty
-        Image(nsImage: render(items: loaded ? items : []))
+        Image(nsImage: render(items: loaded ? items : [], showPercent: showPercent))
     }
 
     @MainActor
-    private func render(items: [Strip.Item]) -> NSImage {
-        let renderer = ImageRenderer(content: Strip(items: items, palette: .init(scheme)))
+    private func render(items: [Strip.Item], showPercent: Bool) -> NSImage {
+        let renderer = ImageRenderer(content: Strip(items: items, palette: .init(scheme), showPercent: showPercent))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         return renderer.nsImage ?? NSImage()
     }
@@ -72,6 +74,7 @@ private struct Strip: View {
 
     let items: [Item]
     let palette: Palette
+    let showPercent: Bool
 
     var body: some View {
         HStack(spacing: 7) {
@@ -81,7 +84,7 @@ private struct Strip: View {
                     .font(.system(size: 13, weight: .medium))
             } else {
                 ForEach(items) { item in
-                    Segment(id: item.id, usage: item.usage, failed: item.failed, palette: palette)
+                    Segment(id: item.id, usage: item.usage, failed: item.failed, palette: palette, showPercent: showPercent)
                 }
             }
         }
@@ -96,6 +99,7 @@ private struct Segment: View {
     let usage: ProviderUsage?
     let failed: Bool
     let palette: Palette
+    let showPercent: Bool
     private var ink: Color { palette.ink }
 
     private let barWidth: CGFloat = 32
@@ -110,8 +114,10 @@ private struct Segment: View {
                 bar(usage?.windows.dropFirst().first)
             }
 
-            Text(usage.map { "\(Int($0.lowestRemaining.rounded()))%" } ?? "–")
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+            if showPercent {
+                Text(usage.map { "\(Int($0.lowestRemaining.rounded()))%" } ?? "–")
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+            }
         }
         // Stale numbers fade back rather than disappearing.
         .opacity(failed ? 0.5 : 1)
