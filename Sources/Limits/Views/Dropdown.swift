@@ -455,6 +455,7 @@ private struct IconButton: View {
         .onHover { hovering = $0 }
         .help(help)
         .keyboardShortcut("r")
+        .focusEffectDisabled()
     }
 }
 
@@ -476,6 +477,7 @@ private struct TextButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .modifier(OptionalShortcut(key: shortcut))
+        .focusEffectDisabled()
     }
 }
 
@@ -495,6 +497,7 @@ private struct ShowPercentToggle: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.mini)
+            .focusEffectDisabled()
     }
 
     static var label: some View { Text("Show % in menu bar").font(.system(size: 12)) }
@@ -510,6 +513,7 @@ private struct LaunchAtLoginToggle: View {
         .labelsHidden()
         .toggleStyle(.switch)
         .controlSize(.mini)
+        .focusEffectDisabled()
         .onChange(of: enabled) { _, on in
             do {
                 if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
