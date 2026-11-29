@@ -35,6 +35,7 @@ struct Dropdown: View {
                 .padding(.vertical, 8)
         }
         .frame(width: 300)
+        .glassPanel()
         .onAppear { store.refreshIfStale() }
     }
 

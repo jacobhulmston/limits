@@ -7,6 +7,11 @@ and a dropdown with every limit, when it resets, and a pace marker.
 - **Bars show what's left** and drain towards empty. The pace tick marks how much
   *should* be left if usage were spread evenly across the window; dropping below it
   means you're running ahead of pace.
+- **Colour only when it matters.** In the menu bar a 5-hour session bar is green while
+  it's running on pace. Any bar turns orange once usage is more than 20 points ahead
+  of pace, and red past 50. Everything else stays plain, like other menu bar icons.
+- **How many sessions your week lasts**, learned from your own usage, and whether a
+  Codex limit reset is worth saving or should be used before it expires.
 - **No setup.** It reuses the sign-ins already on your Mac:
   - Claude: Claude Code's keychain item (`Claude Code-credentials`). When the CLI is
     idle and the token has expired, Limits refreshes it once and writes it back so
@@ -19,9 +24,25 @@ and a dropdown with every limit, when it resets, and a pace marker.
 
 These are the providers' internal usage endpoints, not public APIs, so they can change.
 
+## Install
+
+Limits isn't notarised, so build it yourself (it's quick). You need macOS 14+ and
+Xcode or the Command Line Tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/jacobhulmston/limits
+cd limits
+./scripts/build-app.sh --install
+```
+
+It appears in the menu bar with whichever of Claude Code, Codex and Cursor you're
+signed into on that Mac. On first launch macOS asks whether Limits may read
+"Claude Code-credentials" and "Cursor Safe Storage" from the keychain: choose
+*Always Allow*. Turn on *Open at login* from the dropdown.
+
 ## Build
 
-Requires macOS 14+ and Xcode / Swift 5.10+.
+The build is universal (Apple silicon and Intel).
 
 ```sh
 ./scripts/build-app.sh            # builds build/Limits.app
@@ -50,3 +71,12 @@ Sources/Limits/
 Resources/               Provider logo masks
 scripts/build-app.sh     Bundles the binary into Limits.app
 ```
+
+## Credits
+
+The Codex endpoint and window handling were adapted from
+[CodexBar](https://github.com/steipete/CodexBar) (MIT).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

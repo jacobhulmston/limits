@@ -3,11 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release --arch arm64
+swift build -c release --arch arm64 --arch x86_64
 APP=build/Limits.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --arch arm64 --show-bin-path)/Limits" "$APP/Contents/MacOS/Limits"
+cp "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Limits" "$APP/Contents/MacOS/Limits"
 
 cp Resources/*.png "$APP/Contents/Resources/"
 
