@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Rendered to an image (MenuBarExtra labels can't host custom drawing) and kept to a
 /// single ink colour so it reads like every other menu bar item, except a bar turns
-/// white until a window is started, green while it's on pace, orange when you're running ahead of pace and red when well ahead (over 20 / 50 points). Ink and
+/// white until a window is started, green while a 5h session is on pace, orange when you're running ahead of pace and red when well ahead (over 20 / 50 points). Ink and
 /// warning colours follow the menu bar's light/dark appearance.
 struct MenuBarLabel: View {
     let store: UsageStore
@@ -51,10 +51,12 @@ private struct Palette {
         }
     }
 
-    func fill(_ state: LimitWindow.PaceState) -> Color {
-        switch state {
+    /// Green only marks a running 5h session. Weekly and monthly windows are nearly
+    /// always running, so they stay plain until they need a warning.
+    func fill(_ window: LimitWindow) -> Color {
+        switch window.paceState {
         case .notStarted: ink
-        case .onPace: onPace
+        case .onPace: window.title == "Session" ? onPace : ink
         case .over: over
         case .wayOver: wayOver
         }
@@ -117,7 +119,7 @@ private struct Segment: View {
 
     private func bar(_ window: LimitWindow?) -> some View {
         let p = min(1, (window?.remaining ?? 0) / 100)
-        let fill = window.map { palette.fill($0.paceState) } ?? ink
+        let fill = window.map(palette.fill) ?? ink
         return ZStack(alignment: .leading) {
             Capsule().fill(fill.opacity(0.25))
             Capsule().fill(fill)
