@@ -1,74 +1,125 @@
 import Foundation
 import Security
 
-/// Gemini quota for the Antigravity agent (what T3 Code runs for Gemini). The agent
-/// keeps its Google sign-in in the login keychain (service "gemini", account
-/// "antigravity", stored by go-keyring as `go-keyring-base64:<json>`).
+/// Gemini limits from the Antigravity CLI (`agy usage --json`), the same numbers the
+/// CLI prints. Within each model group Google applies a 5-hour and a weekly limit;
+/// the Gemini group comes first and the others (Claude & GPT via Antigravity) follow.
 ///
-/// The access token lasts an hour and the agent refreshes it while you use Gemini.
-/// Limits doesn't refresh it itself: that needs the agent's own client secret, which
-/// isn't ours to copy. Quota only moves when you use Gemini, and then the token is
-/// fresh, so the numbers stay right; between uses the last reading stays on screen.
+/// Going through the CLI keeps the sign-in fresh (agy refreshes its own token) and
+/// avoids calling Google's internal quota API directly.
 struct GeminiProvider: UsageProvider {
     let id = ProviderID.gemini
 
-    private let base = "https://cloudcode-pa.googleapis.com/v1internal"
+    static let candidates = ["~/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
+        .map { ($0 as NSString).expandingTildeInPath }
 
     func fetch() async throws -> ProviderUsage {
-        guard let stored = Self.keychainItem() else {
-            throw ProviderError.notConfigured("Not signed in. Sign in to Gemini (Antigravity) in T3 Code.")
+        guard let agy = Self.candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            throw ProviderError.notConfigured("Install the Antigravity CLI (agy) and sign in.")
         }
-        guard let token = Self.accessToken(from: stored) else {
-            throw ProviderError(message: "Couldn't read the Gemini sign-in.")
+        guard let result = Shell.run(agy, ["usage", "--json"], timeout: 30) else {
+            throw ProviderError(message: "agy didn't respond.")
         }
-        if let expiry = token.expiry, expiry < Date() {
-            throw ProviderError(message: "Sign-in expired. Use Gemini in T3 Code to refresh it.")
+        guard result.status == 0, let json = JSON.object(result.out) else {
+            throw ProviderError(message: "Run `agy` once to sign in to Antigravity.")
         }
-
-        let assist = try await post("loadCodeAssist", token.value, ["metadata": ["ideType": "ANTIGRAVITY", "pluginType": "GEMINI"]])
-        let project = (assist["cloudaicompanionProject"] as? String)
-            ?? (assist["cloudaicompanionProject"] as? [String: Any])?["id"] as? String
-        let quota = try await post("retrieveUserQuota", token.value, project.map { ["project": $0] } ?? [:])
-
-        var usage = Self.parse(quota)
-        usage.plan = Self.planLabel(assist)
+        var usage = Self.parse(json)
+        guard !usage.windows.isEmpty else { throw ProviderError(message: "agy returned no limits.") }
+        usage.plan = await Self.planWithin(seconds: 4)
         return usage
+    }
+
+    /// The plan name is a nice-to-have. Reading it can wait on a keychain prompt, so
+    /// never let it hold up the limits; once read, it's remembered.
+    @MainActor private static var cachedPlan: String?
+
+    private static func planWithin(seconds: Double) async -> String? {
+        if let plan = await cachedPlan { return plan }
+        let plan: String? = await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            Task.detached { once.resume(await plan()) }
+            Task.detached {
+                try? await Task.sleep(for: .seconds(seconds))
+                once.resume(nil)
+            }
+        }
+        if let plan { await MainActor.run { cachedPlan = plan } }
+        return plan
+    }
+
+    /// Resumes a continuation exactly once, whichever side gets there first.
+    private final class Once: @unchecked Sendable {
+        private var continuation: CheckedContinuation<String?, Never>?
+        private let lock = NSLock()
+        init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
+        func resume(_ value: String?) {
+            lock.lock(); let c = continuation; continuation = nil; lock.unlock()
+            c?.resume(returning: value)
+        }
     }
 
     // MARK: Parsing
 
-    /// Each model has a bucket with the fraction left and when it resets. They share
-    /// allowances, so show the tightest per window length: the free plan has a weekly
-    /// allowance, paid plans a 5-hour one. An untouched window keeps sliding its reset
-    /// to "now + length", so the length can be read off the reset time.
-    static func parse(_ json: [String: Any], now: Date = Date()) -> ProviderUsage {
-        let buckets = (json["buckets"] as? [[String: Any]] ?? []).filter {
-            !(($0["modelId"] as? String) ?? "").hasPrefix("tab_")   // autocomplete, no real limit
-        }
-        var session: (left: Double, reset: Date)?
-        var weekly: (left: Double, reset: Date)?
-        for bucket in buckets {
-            guard let left = JSON.double(bucket["remainingFraction"]),
-                  let reset = ISODate.parse(bucket["resetTime"]) else { continue }
-            let isSession = reset.timeIntervalSince(now) <= 5 * 3600 + 600
-            let current = isSession ? session : weekly
-            if current == nil || left < current!.left {
-                if isSession { session = (left, reset) } else { weekly = (left, reset) }
-            }
-        }
+    /// `command.data.groups[].buckets[]` with `window` ("5h" / "weekly"),
+    /// `remaining_fraction` and `reset_time`. A window that hasn't started reports a
+    /// 1970 reset time.
+    static func parse(_ json: [String: Any]) -> ProviderUsage {
+        let data = (json["command"] as? [String: Any])?["data"] as? [String: Any]
+        var groups = data?["groups"] as? [[String: Any]] ?? []
+        // Gemini first, so it's what the menu bar's two bars show.
+        groups.sort { isGemini($0) && !isGemini($1) }
 
         var windows: [LimitWindow] = []
-        if let session {
-            windows.append(LimitWindow(title: "Session", percent: used(session.left), resetsAt: session.reset, duration: 5 * 3600))
-        }
-        if let weekly {
-            windows.append(LimitWindow(title: "Weekly", percent: used(weekly.left), resetsAt: weekly.reset, duration: 7 * 86_400))
+        for group in groups {
+            let suffix = isGemini(group) ? "" : " · " + shortName(group["name"] as? String ?? "Other")
+            let buckets = (group["buckets"] as? [[String: Any]] ?? []).sorted { window($0) < window($1) }
+            for bucket in buckets {
+                guard let left = JSON.double(bucket["remaining_fraction"]) else { continue }
+                let isSession = (bucket["window"] as? String) == "5h"
+                let reset = ISODate.parse(bucket["reset_time"]).flatMap { $0.timeIntervalSince1970 > 86_400 ? $0 : nil }
+                windows.append(LimitWindow(
+                    title: (isSession ? "Session" : "Weekly") + suffix,
+                    percent: min(100, max(0, (1 - left) * 100)),
+                    resetsAt: reset,
+                    duration: isSession ? 5 * 3600 : 7 * 86_400
+                ))
+            }
         }
         return ProviderUsage(plan: nil, windows: windows, spend: nil)
     }
 
-    private static func used(_ remainingFraction: Double) -> Double {
-        min(100, max(0, (1 - remainingFraction) * 100))
+    private static func isGemini(_ group: [String: Any]) -> Bool {
+        (group["name"] as? String ?? "").localizedCaseInsensitiveContains("gemini")
+    }
+
+    /// Session before weekly.
+    private static func window(_ bucket: [String: Any]) -> Int {
+        (bucket["window"] as? String) == "5h" ? 0 : 1
+    }
+
+    /// "Claude and GPT models" → "Claude & GPT".
+    static func shortName(_ name: String) -> String {
+        name.replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: " Models", with: "")
+            .replacingOccurrences(of: " and ", with: " & ")
+    }
+
+    // MARK: Plan
+
+    /// The plan name comes from Code Assist's account endpoint, using the sign-in agy
+    /// keeps in the keychain. Optional: the limits work without it.
+    private static func plan() async -> String? {
+        guard let stored = keychainItem(), let token = accessToken(from: stored),
+              token.expiry.map({ $0 > Date() }) ?? true else { return nil }
+        var request = URLRequest(url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["metadata": ["ideType": "ANTIGRAVITY", "pluginType": "GEMINI"]])
+        request.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.isOK == true, let json = JSON.object(data) else { return nil }
+        return planLabel(json)
     }
 
     /// `currentTier` can stay "free-tier" while a paid plan (e.g. Google AI Pro) is
@@ -83,42 +134,16 @@ struct GeminiProvider: UsageProvider {
         return tier?["name"] as? String
     }
 
-    // MARK: Network
-
-    private func post(_ method: String, _ token: String, _ body: [String: Any]) async throws -> [String: Any] {
-        var request = URLRequest(url: URL(string: "\(base):\(method)")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // The quota endpoint only answers clients that identify as the Antigravity agent;
-        // anything else gets a "no valid licence" 403.
-        request.setValue("antigravity", forHTTPHeaderField: "User-Agent")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw ProviderError(message: "No response from Gemini") }
-        switch http.statusCode {
-        case 200..<300: break
-        case 401: throw ProviderError(message: "Sign-in expired. Use Gemini in T3 Code to refresh it.")
-        case 403: throw ProviderError(message: "Gemini refused the request (403).")
-        default: throw ProviderError(message: "Gemini returned \(http.statusCode)")
-        }
-        guard let json = JSON.object(data) else { throw ProviderError(message: "Couldn't read Gemini's response") }
-        return json
-    }
-
     // MARK: Credentials
 
     struct Token { let value: String; let expiry: Date? }
 
+    /// agy stores its sign-in via go-keyring: `go-keyring-base64:<json>`.
     static func accessToken(from stored: String) -> Token? {
         let prefix = "go-keyring-base64:"
-        let payload: Data?
-        if stored.hasPrefix(prefix) {
-            payload = Data(base64Encoded: String(stored.dropFirst(prefix.count)))
-        } else {
-            payload = Data(stored.utf8)
-        }
+        let payload = stored.hasPrefix(prefix)
+            ? Data(base64Encoded: String(stored.dropFirst(prefix.count)))
+            : Data(stored.utf8)
         guard let payload, let root = JSON.object(payload),
               let token = root["token"] as? [String: Any],
               let value = token["access_token"] as? String, !value.isEmpty else { return nil }
@@ -134,13 +159,8 @@ struct GeminiProvider: UsageProvider {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-           let data = item as? Data, let text = String(data: data, encoding: .utf8), !text.isEmpty {
-            return text
-        }
-        guard let result = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"], timeout: 60),
-              result.status == 0 else { return nil }
-        let text = result.out.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data, let text = String(data: data, encoding: .utf8), !text.isEmpty else { return nil }
+        return text
     }
 }

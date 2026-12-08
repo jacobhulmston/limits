@@ -20,11 +20,9 @@ and a dropdown with every limit, when it resets, and a pace marker.
   - Cursor: the Cursor app's local state. Cursor 3.3x encrypts its tokens with
     Electron `safeStorage`; Limits decrypts them with the "Cursor Safe Storage"
     keychain key (macOS asks once; choose *Always Allow*).
-  - Gemini: the Antigravity agent's Google sign-in (keychain item `gemini`), as saved
-    when you sign in to Gemini in T3 Code. The token lasts an hour and the agent
-    refreshes it while you use Gemini; Limits doesn't refresh it, so between uses the
-    last reading stays on screen. Google only returns quota to requests that identify
-    as Antigravity, so Limits does that for this one call.
+  - Gemini: the Antigravity CLI. Limits runs `agy usage --json` (the same numbers
+    `agy usage` prints), so install `agy` and sign in once. Each model group has a
+    5-hour and a weekly limit; Gemini's are shown first, then Claude & GPT.
 - Refreshes every 5 minutes and whenever the dropdown opens (⌘R to force).
 
 These are the providers' internal usage endpoints, not public APIs, so they can change.
@@ -40,7 +38,7 @@ cd limits
 ./scripts/build-app.sh --install
 ```
 
-It appears in the menu bar with whichever of Claude Code, Codex, Cursor and Gemini (via T3 Code) you're
+It appears in the menu bar with whichever of Claude Code, Codex, Cursor and Gemini (the `agy` CLI) you're
 signed into on that Mac. On first launch macOS asks whether Limits may read
 "Claude Code-credentials", "Cursor Safe Storage" and "gemini" from the keychain: choose
 *Always Allow*. Turn on *Open at login* from the dropdown.

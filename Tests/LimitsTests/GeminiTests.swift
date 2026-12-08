@@ -2,28 +2,37 @@ import XCTest
 @testable import Limits
 
 final class GeminiTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
-    private func iso(_ offset: TimeInterval) -> String {
-        ISO8601DateFormatter().string(from: now.addingTimeInterval(offset))
+    /// Trimmed from real `agy usage --json` output.
+    private let sample: [String: Any] = ["command": ["name": "usage", "data": ["groups": [
+        ["name": "Claude and GPT models", "buckets": [
+            ["id": "3p-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"],
+            ["id": "3p-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"],
+        ]],
+        ["name": "Gemini Models", "buckets": [
+            ["id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.9617, "reset_time": "2026-12-15T00:04:31Z"],
+            ["id": "gemini-5h", "window": "5h", "remaining_fraction": 0.8473, "reset_time": "2026-12-08T05:04:31Z"],
+        ]],
+    ]]]]
+
+    func testGeminiGroupComesFirstAsSessionThenWeekly() {
+        let usage = GeminiProvider.parse(sample)
+        XCTAssertEqual(usage.windows.map(\.title),
+                       ["Session", "Weekly", "Session · Claude & GPT", "Weekly · Claude & GPT"])
+        XCTAssertEqual(usage.windows[0].percent, 15.27, accuracy: 0.01)
+        XCTAssertEqual(usage.windows[1].percent, 3.83, accuracy: 0.01)
+        XCTAssertEqual(usage.windows[0].duration, 5 * 3600)
+        XCTAssertEqual(usage.windows[1].duration, 7 * 86_400)
     }
 
-    func testFreePlanIsOneWeeklyWindowAtTheTightestModel() {
-        let usage = GeminiProvider.parse(["buckets": [
-            ["modelId": "gemini-3-flash", "remainingFraction": 0.8, "resetTime": iso(5 * 86_400)],
-            ["modelId": "gemini-3.5-flash-lite", "remainingFraction": 0.6, "resetTime": iso(5 * 86_400)],
-            ["modelId": "tab_flash_lite_preview", "remainingFraction": 0.1],
-        ]], now: now)
-        XCTAssertEqual(usage.windows.map(\.title), ["Weekly"])
-        XCTAssertEqual(usage.windows.first?.percent ?? 0, 40, accuracy: 0.001)
+    func testUnstartedWindowHasNoResetTime() {
+        let usage = GeminiProvider.parse(sample)
+        XCTAssertNil(usage.windows[2].resetsAt)
+        XCTAssertEqual(usage.windows[2].paceState, .notStarted)
+        XCTAssertNotNil(usage.windows[0].resetsAt)
     }
 
-    func testShortResetIsASession() {
-        let usage = GeminiProvider.parse(["buckets": [
-            ["modelId": "gemini-3-pro", "remainingFraction": 0.25, "resetTime": iso(3 * 3600)],
-            ["modelId": "gemini-3-flash", "remainingFraction": 0.9, "resetTime": iso(6 * 86_400)],
-        ]], now: now)
-        XCTAssertEqual(usage.windows.map(\.title), ["Session", "Weekly"])
-        XCTAssertEqual(usage.windows.first?.percent ?? 0, 75, accuracy: 0.001)
+    func testGeminiWindowsFeedSessionCost() {
+        XCTAssertNotNil(SessionCostTracker.sample(from: GeminiProvider.parse(sample), at: Date()))
     }
 
     func testReadsGoKeyringToken() throws {
@@ -35,7 +44,6 @@ final class GeminiTests: XCTestCase {
     }
 
     func testPlanLabel() {
-        XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"]]), "Free")
         XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"],
                                                  "paidTier": ["id": "free-tier", "name": "Antigravity Starter Quota"]]), "Free")
         XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"],

@@ -9,7 +9,7 @@ enum Shell {
         process.arguments = args
         let out = Pipe()
         process.standardOutput = out
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice   // an unread pipe could fill and stall the child
         do { try process.run() } catch { return nil }
 
         let done = DispatchSemaphore(value: 0)
