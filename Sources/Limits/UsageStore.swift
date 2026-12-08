@@ -14,7 +14,7 @@ final class UsageStore {
     private(set) var isRefreshing = false
     private(set) var lastRefresh: Date?
 
-    private let providers: [any UsageProvider] = [ClaudeProvider(), CodexProvider(), CursorProvider()]
+    private let providers: [any UsageProvider] = [ClaudeProvider(), CodexProvider(), CursorProvider(), GeminiProvider()]
     private let sessionCosts = SessionCostTracker()
     private let interval: TimeInterval = 5 * 60
     private var timer: Timer?
@@ -107,6 +107,9 @@ final class UsageStore {
                 LimitWindow(title: "Auto", percent: 73, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),
                 LimitWindow(title: "API models", percent: 6, resetsAt: now.addingTimeInterval(11 * 86_400), duration: 30 * 86_400),
             ]), error: "Sign-in expired. Open Cursor to refresh it."),
+            .gemini: Status(usage: ProviderUsage(plan: "Free", windows: [
+                LimitWindow(title: "Weekly", percent: 35, resetsAt: now.addingTimeInterval(5 * 86_400), duration: 7 * 86_400),
+            ])),
         ]
     }
 }

@@ -1,7 +1,7 @@
 # Limits
 
 A small macOS menu bar app that shows what's left of your AI usage limits across
-**Claude**, **Codex** and **Cursor**: one compact block per account in the menu bar,
+**Claude**, **Codex**, **Cursor** and **Gemini**: one compact block per account in the menu bar,
 and a dropdown with every limit, when it resets, and a pace marker.
 
 - **Bars show what's left** and drain towards empty. The pace tick marks how much
@@ -20,6 +20,11 @@ and a dropdown with every limit, when it resets, and a pace marker.
   - Cursor: the Cursor app's local state. Cursor 3.3x encrypts its tokens with
     Electron `safeStorage`; Limits decrypts them with the "Cursor Safe Storage"
     keychain key (macOS asks once; choose *Always Allow*).
+  - Gemini: the Antigravity agent's Google sign-in (keychain item `gemini`), as saved
+    when you sign in to Gemini in T3 Code. The token lasts an hour and the agent
+    refreshes it while you use Gemini; Limits doesn't refresh it, so between uses the
+    last reading stays on screen. Google only returns quota to requests that identify
+    as Antigravity, so Limits does that for this one call.
 - Refreshes every 5 minutes and whenever the dropdown opens (⌘R to force).
 
 These are the providers' internal usage endpoints, not public APIs, so they can change.
@@ -35,9 +40,9 @@ cd limits
 ./scripts/build-app.sh --install
 ```
 
-It appears in the menu bar with whichever of Claude Code, Codex and Cursor you're
+It appears in the menu bar with whichever of Claude Code, Codex, Cursor and Gemini (via T3 Code) you're
 signed into on that Mac. On first launch macOS asks whether Limits may read
-"Claude Code-credentials" and "Cursor Safe Storage" from the keychain: choose
+"Claude Code-credentials", "Cursor Safe Storage" and "gemini" from the keychain: choose
 *Always Allow*. Turn on *Open at login* from the dropdown.
 
 ## Build

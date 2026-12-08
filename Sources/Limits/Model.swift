@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum ProviderID: String, CaseIterable, Identifiable {
-    case claude, codex, cursor
+    case claude, codex, cursor, gemini
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum ProviderID: String, CaseIterable, Identifiable {
         case .claude: "Claude"
         case .codex: "Codex"
         case .cursor: "Cursor"
+        case .gemini: "Gemini"
         }
     }
 
@@ -23,7 +24,11 @@ enum ProviderID: String, CaseIterable, Identifiable {
 
     /// Brand tint for the dropdown; nil means use the text colour.
     var brandColor: Color? {
-        self == .claude ? Color(red: 217 / 255, green: 119 / 255, blue: 87 / 255) : nil
+        switch self {
+        case .claude: Color(red: 217 / 255, green: 119 / 255, blue: 87 / 255)
+        case .gemini: Color(red: 78 / 255, green: 134 / 255, blue: 248 / 255)
+        default: nil
+        }
     }
 }
 
