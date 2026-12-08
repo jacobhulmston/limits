@@ -36,6 +36,9 @@ final class GeminiTests: XCTestCase {
 
     func testPlanLabel() {
         XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"]]), "Free")
-        XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "g1-pro"], "paidTier": ["name": "Google AI Pro"]]), "Google AI Pro")
+        XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"],
+                                                 "paidTier": ["id": "free-tier", "name": "Antigravity Starter Quota"]]), "Free")
+        XCTAssertEqual(GeminiProvider.planLabel(["currentTier": ["id": "free-tier"],
+                                                 "paidTier": ["id": "g1-pro-tier", "name": "Google AI Pro"]]), "Pro")
     }
 }

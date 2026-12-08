@@ -71,11 +71,16 @@ struct GeminiProvider: UsageProvider {
         min(100, max(0, (1 - remainingFraction) * 100))
     }
 
+    /// `currentTier` can stay "free-tier" while a paid plan (e.g. Google AI Pro) is
+    /// attached as `paidTier`, so prefer the paid one when there is one.
     static func planLabel(_ assist: [String: Any]) -> String? {
+        let paid = assist["paidTier"] as? [String: Any]
+        if let id = paid?["id"] as? String, !id.contains("free"), let name = paid?["name"] as? String {
+            return name.replacingOccurrences(of: "Google AI ", with: "")
+        }
         let tier = assist["currentTier"] as? [String: Any]
         if let id = tier?["id"] as? String, id.contains("free") { return "Free" }
-        let paid = (assist["paidTier"] as? [String: Any])?["name"] as? String
-        return paid ?? tier?["name"] as? String
+        return tier?["name"] as? String
     }
 
     // MARK: Network
